@@ -25,9 +25,13 @@ import {
   addDays,
   getTodayJakarta,
   getWeekDateKeys,
-  parseDateKey,
   toDateKey,
 } from "@/lib/date";
+import {
+  getGoalProgress,
+  getHabitStreak,
+  getProjectProgress,
+} from "@/lib/flow";
 import {
   initialTasks,
   initialHabits,
@@ -124,13 +128,21 @@ type DashboardContextValue = {
   addTask: (input: {
     title: string;
     project?: string;
+    projectId?: string | null;
     priority?: Priority;
     due?: string;
+    dueDate?: string | null;
     status?: TaskStatus;
   }) => void;
+  updateTask: (
+    id: string,
+    input: { projectId?: string | null; dueDate?: string | null },
+  ) => Promise<boolean>;
   toggleTask: (id: string) => void;
   setTaskStatus: (id: string, status: TaskStatus) => void;
-  deleteTask: (id: string) => void;
+  deleteTask: (id: string) => Promise<boolean>;
+  deleteTasks: (ids: string[]) => Promise<boolean>;
+  restoreTasks: (tasks: Task[]) => Promise<boolean>;
   toggleFocus: (id: string) => void;
   habits: Habit[];
   todayIndex: number;
@@ -288,31 +300,6 @@ function parseDateLabel(value: string) {
   return Number.isNaN(parsed.getTime()) ? null : localDateKey(parsed);
 }
 
-function startOfToday() {
-  return getTodayJakarta();
-}
-
-function streakForHabit(habitId: string, checkins: HabitCheckinRow[]) {
-  const dates = new Set(
-    checkins
-      .filter((checkin) => checkin.habit_id === habitId)
-      .map((checkin) => checkin.checkin_date),
-  );
-  const cursor = startOfToday();
-  let cursorKey = toDateKey(cursor);
-  if (!dates.has(cursorKey)) {
-    cursorKey = toDateKey(addDays(cursor, -1));
-  }
-
-  let streak = 0;
-  let streakDate = parseDateKey(cursorKey)!;
-  while (dates.has(toDateKey(streakDate))) {
-    streak += 1;
-    streakDate = addDays(streakDate, -1);
-  }
-  return streak;
-}
-
 function mapProjects(rows: ProjectRow[], taskRows: TaskRow[]): Project[] {
   return rows.map((row) => ({
     id: row.id,
@@ -322,6 +309,8 @@ function mapProjects(rows: ProjectRow[], taskRows: TaskRow[]): Project[] {
     tasks: taskRows.filter((task) => task.project_id === row.id).length,
     due: row.due_label,
     due_date: row.due_date,
+    goal_id: row.goal_id,
+    completedAt: row.completed_at,
     mark: row.mark || row.name.slice(0, 1).toUpperCase(),
     tone: row.tone,
     status:
@@ -340,9 +329,11 @@ function mapTasks(rows: TaskRow[]): Task[] {
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
-    project: row.project_label,
+    project: row.project_id ? row.project_label : "Tanpa proyek",
+    projectId: row.project_id,
     priority: row.priority,
     due: row.due_label,
+    dueDate: row.due_at,
     status: row.status,
     focus: row.focus,
     completedAt: row.completed_at,
@@ -356,8 +347,9 @@ function mapHabits(rows: HabitRow[], checkins: HabitCheckinRow[], week: string[]
     return {
       id: row.id,
       name: row.name,
-      streak: streakForHabit(row.id, checkins),
+      streak: getHabitStreak(row.id, checkins, toDateKey(getTodayJakarta())),
       days: week.map((date) => checkedDates.has(date)),
+      goal_id: row.goal_id,
     };
   });
 }
@@ -383,6 +375,7 @@ function mapGoals(rows: GoalRow[]): Goal[] {
     target: row.target_description,
     deadline: row.deadline_label,
     tone: row.tone,
+    deadline_date: row.deadline,
   }));
 }
 
@@ -1015,8 +1008,10 @@ export function DashboardProvider({
     (input: {
       title: string;
       project?: string;
+      projectId?: string | null;
       priority?: Priority;
       due?: string;
+      dueDate?: string | null;
       status?: TaskStatus;
     }) => {
       const title = input.title.trim();
@@ -1024,27 +1019,36 @@ export function DashboardProvider({
       void mutate(async () => {
         const supabase = createClient();
         const user_id = requireUserId();
-        const project = projects.find((item) => item.name === input.project);
+        const project = input.projectId
+          ? projects.find((item) => item.id === input.projectId)
+          : projects.find((item) => item.name === input.project);
         const rawDue = input.due?.trim() || "";
-        const isoMatch = /^\d{4}-\d{2}-\d{2}$/.test(rawDue);
-        const dueLabel = isoMatch
-          ? formatShortDate(rawDue)
-          : rawDue || "No date";
-        const dueDate = isoMatch ? rawDue : parseDateLabel(rawDue);
+        const dueDate =
+          input.dueDate !== undefined
+            ? input.dueDate
+            : /^\d{4}-\d{2}-\d{2}$/.test(rawDue)
+              ? rawDue
+              : parseDateLabel(rawDue);
+        const dueLabel = dueDate
+          ? formatShortDate(dueDate)
+          : rawDue && !parseDateLabel(rawDue)
+            ? rawDue
+            : "Tanpa tenggat";
+        const projectLabel = project?.name ?? "Tanpa proyek";
         const { error } = await supabase.from("tasks").insert({
           user_id,
           title,
           project_id: project?.id ?? null,
-          project_label: project?.name ?? input.project?.trim() ?? "Inbox",
+          project_label: projectLabel,
           priority: input.priority ?? "Medium",
           status: input.status ?? "todo",
           due_label: dueLabel,
-          due_at: dueDate ? new Date(`${dueDate}T12:00:00`).toISOString() : null,
+          due_at: dueDate ? new Date(`${dueDate}T12:00:00+07:00`).toISOString() : null,
         });
         if (error) throw error;
 
         if (dueDate) {
-          const startsAt = new Date(`${dueDate}T09:00:00`);
+          const startsAt = new Date(`${dueDate}T09:00:00+07:00`);
           const { error: calendarError } = await supabase
             .from("calendar_events")
             .insert({
@@ -1060,6 +1064,55 @@ export function DashboardProvider({
       });
     },
     [mutate, projects, requireUserId],
+  );
+
+  const updateTask = React.useCallback(
+    async (
+      id: string,
+      input: { projectId?: string | null; dueDate?: string | null },
+    ) => {
+      const task = taskRows.find((item) => item.id === id);
+      if (!task) return false;
+
+      const projectId =
+        input.projectId !== undefined ? input.projectId : task.project_id;
+      const project = projectId
+        ? projects.find((item) => item.id === projectId)
+        : null;
+      const dueDate = input.dueDate !== undefined
+        ? input.dueDate
+        : task.due_at;
+      const dueInstant = dueDate
+        ? /^\d{4}-\d{2}-\d{2}$/.test(dueDate)
+          ? new Date(`${dueDate}T12:00:00+07:00`).toISOString()
+          : dueDate
+        : null;
+      const dueDateKey = dueDate?.slice(0, 10) ?? null;
+      const changes: {
+        project_id?: string | null;
+        project_label?: string;
+        due_at?: string | null;
+        due_label?: string;
+      } = {};
+
+      if (input.projectId !== undefined) {
+        changes.project_id = project?.id ?? null;
+        changes.project_label = project?.name ?? "Tanpa proyek";
+      }
+      if (input.dueDate !== undefined) {
+        changes.due_at = dueInstant;
+        changes.due_label = dueDateKey ? formatShortDate(dueDateKey) : "Tanpa tenggat";
+      }
+
+      return mutate(async () => {
+        const { error } = await createClient()
+          .from("tasks")
+          .update(changes)
+          .eq("id", id);
+        if (error) throw error;
+      });
+    },
+    [mutate, projects, taskRows],
   );
 
   const toggleTask = React.useCallback(
@@ -1124,14 +1177,54 @@ export function DashboardProvider({
     [mutate],
   );
 
-  const deleteTask = React.useCallback(
-    (id: string) => {
-      void mutate(async () => {
-        const { error } = await createClient().from("tasks").delete().eq("id", id);
+  const deleteTasks = React.useCallback(
+    async (ids: string[]) => {
+      if (ids.length === 0) return true;
+      return mutate(async () => {
+        const { error } = await createClient()
+          .from("tasks")
+          .delete()
+          .in("id", ids);
         if (error) throw error;
       });
     },
     [mutate],
+  );
+
+  const deleteTask = React.useCallback(
+    (id: string) => {
+      return deleteTasks([id]);
+    },
+    [deleteTasks],
+  );
+
+  const restoreTasks = React.useCallback(
+    async (deletedTasks: Task[]) => {
+      if (deletedTasks.length === 0) return true;
+      return mutate(async () => {
+        const user_id = requireUserId();
+        const rows = deletedTasks.map((task) => {
+          const project = task.projectId
+            ? projects.find((item) => item.id === task.projectId)
+            : null;
+          return {
+            user_id,
+            title: task.title,
+            project_id: project?.id ?? null,
+            project_label: project?.name ?? "Tanpa proyek",
+            priority: task.priority,
+            status: task.status,
+            due_at: task.dueDate ?? null,
+            due_label: task.due || "Tanpa tenggat",
+            focus: task.focus ?? false,
+            completed_at: task.completedAt ?? null,
+          };
+        });
+        const { error } = await createClient().from("tasks").insert(rows);
+        if (error) throw error;
+      });
+    },
+    [mutate, projects, requireUserId],
   );
 
   const toggleFocus = React.useCallback(
@@ -1393,7 +1486,7 @@ export function DashboardProvider({
     (id: string, amount: number) => {
       const goal = goals.find((item) => item.id === id);
       if (!goal) return;
-      const nextProgress = Math.min(100, Math.max(0, goal.progress + amount));
+      const nextProgress = Math.min(100, Math.max(0, (goal.progress ?? 0) + amount));
       setGoals((prev) =>
         prev.map((item) => (item.id === id ? { ...item, progress: nextProgress } : item)),
       );
@@ -2034,6 +2127,7 @@ export function DashboardProvider({
         is_done: false,
         position: projectMilestones.filter((item) => item.project_id === projectId).length,
         due_date: dueDate || null,
+        done_at: null,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -2623,27 +2717,29 @@ export function DashboardProvider({
 
   const goalsWithProgress = React.useMemo(() => {
     return goals.map((g) => {
-      const gMilestones = goalMilestones.filter((m) => m.goal_id === g.id);
-      const done = gMilestones.filter((m) => m.is_done).length;
-      const progress = gMilestones.length > 0 ? Math.round((done / gMilestones.length) * 100) : 0;
-      return { ...g, progress };
+      const progress = getGoalProgress(g, {
+        projects,
+        tasks: taskRows,
+        milestones: projectMilestones,
+        habits,
+        habitCheckins,
+        checklistItems: goalMilestones,
+        todayKey: toDateKey(getTodayJakarta()),
+      });
+      return { ...g, progress: progress.percent };
     });
-  }, [goals, goalMilestones]);
+  }, [goals, projects, taskRows, projectMilestones, habits, habitCheckins, goalMilestones]);
 
   const projectsWithProgress = React.useMemo(() => {
     return projects.map((p) => {
-      const pMilestones = projectMilestones.filter((m) => m.project_id === p.id);
-      if (pMilestones.length > 0) {
-        const done = pMilestones.filter((m) => m.is_done).length;
-        const progress = Math.round((done / pMilestones.length) * 100);
-        return { ...p, progress };
-      }
-      if (p.status.toLowerCase() === "completed") {
-        return { ...p, progress: 100 };
-      }
-      return { ...p, progress: 0 };
+      const progress = getProjectProgress(p, taskRows, projectMilestones);
+      return {
+        ...p,
+        progress: progress.percent,
+        tasks: taskRows.filter((task) => task.project_id === p.id).length,
+      };
     });
-  }, [projects, projectMilestones]);
+  }, [projects, taskRows, projectMilestones]);
 
   const value = React.useMemo<DashboardContextValue>(
     () => ({
@@ -2663,9 +2759,12 @@ export function DashboardProvider({
       clearAvatar,
       tasks,
       addTask,
+      updateTask,
       toggleTask,
       setTaskStatus,
       deleteTask,
+      deleteTasks,
+      restoreTasks,
       toggleFocus,
       habits,
       todayIndex,
@@ -2733,9 +2832,12 @@ export function DashboardProvider({
       clearAvatar,
       tasks,
       addTask,
+      updateTask,
       toggleTask,
       setTaskStatus,
       deleteTask,
+      deleteTasks,
+      restoreTasks,
       toggleFocus,
       habits,
       todayIndex,

@@ -298,12 +298,12 @@ export function Progress({
   barClassName = "bg-[#204BD8]",
   height = "h-2",
 }: {
-  value: number;
+  value: number | null;
   className?: string;
   barClassName?: string;
   height?: string;
 }) {
-  const safe = Math.min(100, Math.max(0, value));
+  const safe = value == null ? 0 : Math.min(100, Math.max(0, value));
   return (
     <div
       className={`${height} w-full overflow-hidden rounded-full bg-muted/70 ${className}`}

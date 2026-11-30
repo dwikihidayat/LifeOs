@@ -34,8 +34,10 @@ export function habitMetrics(
   };
 }
 
-export function goalMetrics(goals: Array<{ progress: number }>) {
-  const progressValues = goals.map((goal) => goal.progress).filter(Number.isFinite);
+export function goalMetrics(goals: Array<{ progress: number | null }>) {
+  const progressValues = goals
+    .map((goal) => goal.progress)
+    .filter((progress): progress is number => progress != null && Number.isFinite(progress));
   const average =
     progressValues.length > 0
       ? Math.round(

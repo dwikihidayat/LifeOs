@@ -17,6 +17,7 @@ import {
   FluxButton,
 } from "@/components/dashboard/flux";
 import { PairedBarChart } from "@/components/dashboard/flux-charts";
+import { habitMetrics, taskMetrics } from "@/lib/metrics";
 
 const monthLabels = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
@@ -38,16 +39,16 @@ export default function OverviewPage() {
   const todayTasks = tasks
     .filter((task) => task.due.toLowerCase().startsWith("today"))
     .slice(0, 6);
-  const completed = todayTasks.filter((task) => task.status === "done").length;
+  const todayTaskMetrics = taskMetrics(todayTasks);
+  const completed = todayTaskMetrics.done;
   const firstName =
     profile?.display_name && profile.display_name !== "New user"
       ? profile.display_name.split(" ")[0]
       : "there";
   const focusTasks = tasks.filter((task) => task.focus).slice(0, 3);
-  const habitsDone = habits.filter((habit) => habit.days[todayIndex]).length;
-  const habitPercent = habits.length
-    ? Math.round((habitsDone / habits.length) * 100)
-    : null;
+  const todayHabitMetrics = habitMetrics(habits, todayIndex);
+  const habitsDone = todayHabitMetrics.todayDone;
+  const habitPercent = todayHabitMetrics.todayCompletion;
   const year = now?.getFullYear() ?? 0;
   const monthKey = now
     ? `${year}-${String(now.getMonth() + 1).padStart(2, "0")}`

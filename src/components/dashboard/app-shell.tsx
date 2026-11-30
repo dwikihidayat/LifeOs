@@ -86,7 +86,7 @@ function SidebarBody({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { profile, userEmail, sidebarNav, sidebarProfile, tasks, habits } = useDashboard();
+  const { profile, userEmail, sidebarNav, sidebarProfile, tasks } = useDashboard();
   const [signOutError, setSignOutError] = React.useState<string | null>(null);
   const [signingOut, setSigningOut] = React.useState(false);
   const [signOutConfirmOpen, setSignOutConfirmOpen] = React.useState(false);
@@ -128,11 +128,6 @@ function SidebarBody({
   }
 
   const navGroups = sidebarNav && sidebarNav.length > 0 ? sidebarNav : navigation;
-  const pendingTasks = tasks.filter((task) => task.status !== "done").length;
-  const bestStreak = habits.reduce(
-    (best, habit) => Math.max(best, habit.streak),
-    0,
-  );
 
   return (
     <div className="flex h-full flex-col font-sans">
@@ -270,32 +265,6 @@ function SidebarBody({
           </div>
         ))}
       </nav>
-
-      {!collapsed ? (
-        <div className="mb-3 rounded-[24px] bg-[var(--lime)] p-4 text-[var(--lime-ink)]">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-[12px] font-medium opacity-70">Ringkasan hari ini</p>
-              <p className="mt-1 text-[28px] font-medium leading-none tabular-nums">
-                {pendingTasks}
-              </p>
-              <p className="mt-1 text-[13px] font-medium">
-                tugas aktif · streak {bestStreak} hari
-              </p>
-            </div>
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[14px] bg-[var(--ink)] text-[var(--lime)]">
-              <Icon name="goals" size={18} />
-            </span>
-          </div>
-          <Link
-            href="/tasks"
-            onClick={onNavigate}
-            className="mt-4 flex h-10 items-center justify-center rounded-full bg-[var(--ink)] px-4 text-[13px] font-semibold text-white"
-          >
-            Lihat prioritas
-          </Link>
-        </div>
-      ) : null}
 
       <div className="mt-auto space-y-1 border-t border-[var(--sidebar-border)] pt-3">
         <Link

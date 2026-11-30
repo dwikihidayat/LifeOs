@@ -3,6 +3,7 @@
 import Link from "next/link";
 import * as React from "react";
 import { useDashboard } from "@/components/dashboard/store";
+import { goalMetrics } from "@/lib/metrics";
 import {
   Button,
   ConfirmModal,
@@ -83,11 +84,7 @@ export default function GoalsPage() {
   const filtered = goals.filter(
     (goal) => filter === "All" || goal.category === filter,
   );
-  const average = goals.length
-    ? Math.round(goals.reduce((total, goal) => total + goal.progress, 0) / goals.length)
-    : 0;
-  const complete = goals.filter((goal) => goal.progress >= 100).length;
-  const close = goals.filter((goal) => goal.progress >= 75).length;
+  const { average, complete, withinReach: close } = goalMetrics(goals);
 
   function submitGoal(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,7 +136,7 @@ export default function GoalsPage() {
       {/* Goal Statistics (Open KPI Summary Bar) */}
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <FluxCard title="Progres rata-rata" icon="goals" className="min-h-40">
-          <FluxStatBlock label="Keseluruhan" value={goals.length ? average : "-"} unit={goals.length ? "%" : undefined} />
+          <FluxStatBlock label="Keseluruhan" value={average ?? "-"} unit={average == null ? undefined : "%"} />
         </FluxCard>
         <FluxCard title="Tercapai" icon="checkCircle" className="min-h-40">
           <FluxStatBlock label="Tujuan" value={complete} unit="tujuan" />
@@ -258,18 +255,18 @@ export default function GoalsPage() {
                         </span>
                         <span
                           className={`tabular-nums ${
-                            goal.progress >= 100
+                            goal.progress != null && goal.progress >= 100
                               ? "text-[#20D646]"
                               : "text-foreground"
                           }`}
                         >
-                          {goal.progress}%
+                          {goal.progress == null ? "Belum ada data" : `${goal.progress}%`}
                         </span>
                       </div>
                       <Progress
                         value={goal.progress}
                         height="h-1.5"
-                        barClassName={goal.progress >= 100 ? "bg-[#20D646]" : "bg-[#204BD8]"}
+                        barClassName={goal.progress != null && goal.progress >= 100 ? "bg-[#20D646]" : "bg-[#204BD8]"}
                       />
                     </div>
 

@@ -61,6 +61,8 @@ type ProjectRow = TimestampColumns & {
   description: string;
   status: "planned" | "active" | "paused" | "completed";
   progress: number;
+  goal_id: string | null;
+  completed_at: string | null;
   due_date: string | null;
   due_label: string;
   mark: string;
@@ -89,12 +91,15 @@ type ProjectMilestoneRow = TimestampColumns & {
   title: string;
   is_done: boolean;
   position: number;
+  due_date: string | null;
+  done_at: string | null;
 };
 
 type HabitRow = TimestampColumns & {
   id: string;
   user_id: string;
   name: string;
+  goal_id: string | null;
 };
 
 type HabitCheckinRow = {
@@ -133,8 +138,8 @@ type GoalRow = TimestampColumns & {
   title: string;
   category: string;
   progress: number;
-  target_description: string;
   deadline: string | null;
+  target_description: string;
   deadline_label: string;
   tone: Tone;
 };

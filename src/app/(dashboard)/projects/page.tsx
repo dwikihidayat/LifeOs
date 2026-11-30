@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Button,
   ConfirmModal,
@@ -31,7 +32,8 @@ function formatMilestoneDate(dateStr?: string | null) {
   return d.toLocaleDateString("id-ID", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export default function ProjectsPage() {
+function ProjectsPageContent() {
+  const searchParams = useSearchParams();
   const {
     projects: projectList,
     addProject,
@@ -46,7 +48,11 @@ export default function ProjectsPage() {
   const [filter, setFilter] = React.useState<Filter>("All");
   const [activeProjectTab, setActiveProjectTab] = React.useState<string>("all");
   const [newOpen, setNewOpen] = React.useState(false);
-  const [selected, setSelected] = React.useState<Project | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = React.useState(
+    () => searchParams.get("project"),
+  );
+  const selected =
+    projectList.find((project) => project.id === selectedProjectId) ?? null;
 
   // Form states for creating a new project
   const [name, setName] = React.useState("");
@@ -84,7 +90,7 @@ export default function ProjectsPage() {
   } | null>(null);
 
   function openEditModal(project: Project) {
-    setSelected(project);
+    setSelectedProjectId(project.id);
     setEditName(project.name);
     setEditDescription(project.description);
     setEditStatus(
@@ -94,7 +100,7 @@ export default function ProjectsPage() {
         | "paused"
         | "completed",
     );
-    setEditProgress(project.progress);
+    setEditProgress(project.progress ?? 0);
     setEditDue(project.due);
     setEditDueDate(project.due_date ?? "");
   }
@@ -106,13 +112,13 @@ export default function ProjectsPage() {
   const completedProjects = projectList.filter(
     (project) => project.status === "Completed",
   );
-  const projectsWithProgressData = projectList.filter((project) =>
-    projectMilestones.some((milestone) => milestone.project_id === project.id),
+  const projectsWithProgressData = projectList.filter(
+    (project) => project.progress != null,
   );
   const averageProgress = projectsWithProgressData.length
     ? Math.round(
         projectsWithProgressData.reduce(
-          (total, project) => total + project.progress,
+          (total, project) => total + (project.progress ?? 0),
           0,
         ) / projectsWithProgressData.length,
       )
@@ -295,9 +301,7 @@ export default function ProjectsPage() {
                 (m) => m.project_id === project.id,
               );
               const doneCount = milestones.filter((m) => m.is_done).length;
-              const progressPercent = milestones.length
-                ? Math.round((doneCount / milestones.length) * 100)
-                : project.progress;
+              const progressPercent = project.progress;
               const input = getMilestoneInput(project.id);
 
               return (
@@ -350,10 +354,13 @@ export default function ProjectsPage() {
                             <span>{project.due}</span>
                           </div>
                           <span>·</span>
-                          <div className="flex items-center gap-1.5 font-bold text-foreground">
+                          <Link
+                            href={`/tasks?project=${encodeURIComponent(project.id)}`}
+                            className="flex min-h-9 items-center gap-1.5 rounded-md font-bold text-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
                             <Icon name="tasks" size={13} className="text-muted-foreground" />
-                            <span>{project.tasks} tasks assigned</span>
-                          </div>
+                            <span>{project.tasks} tugas · Lihat tugas</span>
+                          </Link>
                         </div>
                       </div>
 
@@ -583,22 +590,10 @@ export default function ProjectsPage() {
                 <div className="flex items-center justify-between text-xs font-bold text-foreground mb-1.5">
                   <span>Progress</span>
                   <span>
-                    {projectMilestones.some((milestone) => milestone.project_id === project.id)
-                      ? `${project.progress}%`
-                      : project.status === "Completed"
-                        ? "100%"
-                        : "-"}
+                    {project.progress == null ? "Belum ada data" : `${project.progress}%`}
                   </span>
                 </div>
-                {projectMilestones.some((milestone) => milestone.project_id === project.id) ||
-                project.status === "Completed" ? (
-                  <Progress
-                    value={project.status === "Completed" ? 100 : project.progress}
-                    height="h-1.5"
-                  />
-                ) : (
-                  <div className="h-1.5 w-full rounded-full bg-muted" />
-                )}
+                <Progress value={project.progress} height="h-1.5" />
                 <div className="mt-3 flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
                   <span className="flex items-center gap-1">
                     <Icon name="calendar" size={11} />
@@ -615,7 +610,7 @@ export default function ProjectsPage() {
       {/* Project Detail Modal */}
       <Modal
         open={Boolean(selected)}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedProjectId(null)}
         title={selected?.name ?? "Project Details"}
         wide
       >
@@ -712,25 +707,23 @@ export default function ProjectsPage() {
             {(() => {
               const pMilestones = projectMilestones.filter((m) => m.project_id === selected.id);
               const done = pMilestones.filter((m) => m.is_done).length;
-              const computedPercent = pMilestones.length
-                ? Math.round((done / pMilestones.length) * 100)
-                : selected.progress;
+              const computedPercent = selected.progress;
 
               return (
                 <div className="rounded-lg border border-dashed border-border/70 bg-muted/30 p-3.5">
                   <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-foreground">
                     <span>Milestone Progress (Automatic)</span>
                     <span>
-                      {pMilestones.length > 0
-                        ? `${done}/${pMilestones.length} milestones completed (${computedPercent}%)`
-                        : `${selected.progress}% (no milestones yet)`}
+                      {computedPercent == null
+                        ? "Belum ada data"
+                        : `${computedPercent}% progres gabungan`}
                     </span>
                   </div>
-                  <Progress value={pMilestones.length > 0 ? computedPercent : selected.progress} height="h-2" />
+                  <Progress value={computedPercent} height="h-2" />
                   <p className="mt-1.5 text-[10px] text-muted-foreground">
                     {pMilestones.length > 0
-                      ? "Progress is calculated automatically from the milestones completed on the roadmap."
-                      : "Add milestones on the roadmap above to calculate progress automatically."}
+                      ? `${done}/${pMilestones.length} milestone selesai; progres mencakup task dan milestone.`
+                      : "Progres gabungan dihitung dari task dan milestone proyek."}
                   </p>
                 </div>
               );
@@ -749,7 +742,7 @@ export default function ProjectsPage() {
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setSelected(null)}
+                  onClick={() => setSelectedProjectId(null)}
                   className="rounded-lg border border-dashed border-border px-4 py-2 text-xs font-bold text-foreground hover:bg-muted"
                 >
                   Cancel
@@ -770,7 +763,7 @@ export default function ProjectsPage() {
                       dueLabel: editDue,
                       dueDate: editDueDate || null,
                     });
-                    setSelected(null);
+                    setSelectedProjectId(null);
                     setFeedbackNotice(
                       `Project "${editName}" updated and synced to Calendar!`,
                     );
@@ -900,7 +893,7 @@ export default function ProjectsPage() {
         onConfirm={() => {
           if (projectToDelete) {
             deleteProject(projectToDelete.id);
-            if (selected?.id === projectToDelete.id) setSelected(null);
+            if (selected?.id === projectToDelete.id) setSelectedProjectId(null);
             setFeedbackNotice(
               `Project "${projectToDelete.name}" and its roadmap and schedule were deleted.`,
             );
@@ -940,5 +933,13 @@ export default function ProjectsPage() {
         onClose={() => setFeedbackNotice(null)}
       />
     </div>
+  );
+}
+
+export default function ProjectsPage() {
+  return (
+    <React.Suspense fallback={<div className="min-h-24" aria-busy="true" />}>
+      <ProjectsPageContent />
+    </React.Suspense>
   );
 }

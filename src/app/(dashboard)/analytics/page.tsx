@@ -18,6 +18,7 @@ import { Icon } from "@/components/dashboard/icons";
 import { useCurrentDate } from "@/hooks/use-current-date";
 import { weekDays } from "@/lib/dashboard-data";
 import { getTodayJakarta, getWeekDateKeys, toDateKey } from "@/lib/date";
+import { goalMetrics, habitMetrics, taskMetrics } from "@/lib/metrics";
 
 export default function AnalyticsPage() {
   const {
@@ -26,22 +27,11 @@ export default function AnalyticsPage() {
     goals,
   } = useDashboard();
   const today = useCurrentDate();
-  const done = tasks.filter((task) => task.status === "done").length;
-  const completion = tasks.length
-    ? Math.round((done / tasks.length) * 100)
-    : 0;
-  const habitCheckins = habits.reduce(
-    (total, habit) => total + habit.days.filter(Boolean).length,
-    0,
-  );
-  const habitPercent = habits.length
-    ? Math.round((habitCheckins / (habits.length * 7)) * 100)
-    : 0;
-  const goalAverage = goals.length
-    ? Math.round(
-        goals.reduce((total, goal) => total + goal.progress, 0) / goals.length,
-      )
-    : 0;
+  const taskStats = taskMetrics(tasks);
+  const done = taskStats.done;
+  const completion = taskStats.completion;
+  const habitPercent = habitMetrics(habits, 0).weeklyCompletion;
+  const goalAverage = goalMetrics(goals).average;
 
   const weekDates = today ? getWeekDateKeys(today) : weekDays.map(() => "");
 
@@ -142,13 +132,13 @@ export default function AnalyticsPage() {
           <FluxStatBlock label="Minggu ini" value={totalWeeklyCompletions} unit="tugas" />
         </FluxCard>
         <FluxCard title="Tingkat selesai" icon="checkCircle" className="min-h-40">
-          <FluxStatBlock label="Keseluruhan" value={completion} unit="%" />
+          <FluxStatBlock label="Keseluruhan" value={completion ?? "-"} unit={completion == null ? undefined : "%"} />
         </FluxCard>
         <FluxCard title="Konsistensi" icon="flame" className="min-h-40">
-          <FluxStatBlock label="Kebiasaan" value={habitPercent} unit="%" />
+          <FluxStatBlock label="Kebiasaan" value={habitPercent ?? "-"} unit={habitPercent == null ? undefined : "%"} />
         </FluxCard>
         <FluxCard title="Tujuan" icon="goals" tone="dark" className="min-h-40">
-          <FluxStatBlock label="Progres" value={goalAverage} unit="%" tone="dark" />
+          <FluxStatBlock label="Progres" value={goalAverage ?? "-"} unit={goalAverage == null ? undefined : "%"} tone="dark" />
         </FluxCard>
       </section>
 
@@ -212,7 +202,9 @@ export default function AnalyticsPage() {
                 ? "Belum cukup data untuk menghasilkan insight yang dapat diandalkan."
                 : done === 0
                   ? "Belum ada tugas selesai pada sampel saat ini."
-                  : `Sampel saat ini menunjukkan ${completion}% tugas selesai. Tinjau kembali tugas yang masih terbuka sebelum menambah beban baru.`}
+                  : completion == null
+                    ? "Belum ada data progres tugas."
+                    : `Sampel saat ini menunjukkan ${completion}% tugas selesai. Tinjau kembali tugas yang masih terbuka sebelum menambah beban baru.`}
             </p>
           </section>
         </aside>

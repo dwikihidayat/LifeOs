@@ -10,6 +10,8 @@ export type Task = {
   status: TaskStatus;
   focus?: boolean;
   completedAt?: string | null;
+  projectId?: string | null;
+  dueDate?: string | null;
 };
 
 export type Habit = {
@@ -17,6 +19,7 @@ export type Habit = {
   name: string;
   streak: number;
   days: boolean[];
+  goal_id?: string | null;
 };
 
 export type Note = {
@@ -49,10 +52,12 @@ export type Project = {
   id: string;
   name: string;
   description: string;
-  progress: number;
+  progress: number | null;
   tasks: number;
   due: string;
   due_date?: string | null;
+  goal_id?: string | null;
+  completedAt?: string | null;
   mark: string;
   tone: ToneKey;
   status: "Planned" | "Active" | "Paused" | "Completed";
@@ -70,10 +75,11 @@ export type Goal = {
   id: string;
   title: string;
   category: string;
-  progress: number;
+  progress: number | null;
   target: string;
   deadline: string;
   tone: ToneKey;
+  deadline_date?: string | null;
 };
 
 export type Transaction = {

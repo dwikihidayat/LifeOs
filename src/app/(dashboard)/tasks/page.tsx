@@ -1,56 +1,56 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useDashboard } from "@/components/dashboard/store";
 import {
   Badge,
   ConfirmModal,
   EmptyState,
   NotificationToast,
-  Progress,
-  StatusBreakdown,
   inputClass,
   selectClass,
 } from "@/components/dashboard/ui";
-import { FluxCard, FluxButton, FluxStatBlock } from "@/components/dashboard/flux";
+import { FluxCard, FluxButton } from "@/components/dashboard/flux";
 import { Icon } from "@/components/dashboard/icons";
+import { isOverdue, toDateKey, toJakartaDateKey, getTodayJakarta } from "@/lib/date";
 import {
   type Priority,
   type Task,
   type TaskStatus,
 } from "@/lib/dashboard-data";
 
-const statusOrder: TaskStatus[] = ["todo", "doing", "done"];
-
 const columns: {
   id: TaskStatus;
   title: string;
-  label: string;
 }[] = [
   {
     id: "todo",
-    title: "To Do",
-    label: "Pending",
+    title: "Akan dikerjakan",
   },
   {
     id: "doing",
-    title: "In Progress",
-    label: "Active",
+    title: "Berlangsung",
   },
   {
     id: "done",
-    title: "Completed",
-    label: "Finished",
+    title: "Selesai",
   },
 ];
 
-export default function TasksPage() {
+function TasksPageContent() {
+  const searchParams = useSearchParams();
+  const requestedProject = searchParams.get("project");
   const {
     tasks,
+    projects,
     addTask,
+    updateTask,
     toggleTask,
     setTaskStatus,
-    deleteTask,
+    deleteTasks,
+    restoreTasks,
     toggleFocus,
   } = useDashboard();
   const [query, setQuery] = React.useState("");
@@ -59,11 +59,27 @@ export default function TasksPage() {
   const [mobileTab, setMobileTab] = React.useState<TaskStatus | "all">("all");
   const [newTitle, setNewTitle] = React.useState("");
   const [newPriority, setNewPriority] = React.useState<Priority>("Medium");
+  const [projectFilter, setProjectFilter] = React.useState(requestedProject ?? "all");
+  const [newProjectId, setNewProjectId] = React.useState(requestedProject ?? "none");
+  const [newDueDate, setNewDueDate] = React.useState("");
 
   // Confirmation & Toast Modal states
   const [clearConfirmOpen, setClearConfirmOpen] = React.useState(false);
   const [taskToDelete, setTaskToDelete] = React.useState<Task | null>(null);
   const [toastMessage, setToastMessage] = React.useState<string | null>(null);
+  const [deletedForUndo, setDeletedForUndo] = React.useState<Task[] | null>(null);
+
+  const activeProjectFilter =
+    projectFilter !== "all" &&
+    projectFilter !== "none" &&
+    !projects.some((project) => project.id === projectFilter)
+      ? "all"
+      : projectFilter;
+  const activeNewProjectId =
+    newProjectId !== "none" &&
+    !projects.some((project) => project.id === newProjectId)
+      ? "none"
+      : newProjectId;
 
   const filtered = tasks.filter((task) => {
     const matchesQuery = task.title
@@ -71,13 +87,16 @@ export default function TasksPage() {
       .includes(query.trim().toLowerCase());
     const matchesPriority = priority === "All" || task.priority === priority;
     const matchesFocus = !focusOnly || task.focus;
-    return matchesQuery && matchesPriority && matchesFocus;
+    const matchesProject =
+      activeProjectFilter === "all" ||
+      (activeProjectFilter === "none"
+        ? !task.projectId
+        : task.projectId === activeProjectFilter);
+    return matchesQuery && matchesPriority && matchesFocus && matchesProject;
   });
 
-  const done = tasks.filter((task) => task.status === "done").length;
-  const active = tasks.filter((task) => task.status !== "done").length;
-  const focused = tasks.filter((task) => task.focus).length;
-  const percent = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+  const doneTasks = tasks.filter((task) => task.status === "done");
+  const todayKey = toDateKey(getTodayJakarta());
 
   function submitNewTask(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -85,20 +104,43 @@ export default function TasksPage() {
     if (!clean) return;
     addTask({
       title: clean,
-      project: "Inbox",
+      projectId: newProjectId === "none" ? null : newProjectId,
       priority: newPriority,
-      due: "Today",
-      status: "todo",
+      dueDate: newDueDate || null,
     });
-    setToastMessage(`Task "${clean}" added successfully.`);
+    setDeletedForUndo(null);
+    setToastMessage(`Tugas "${clean}" ditambahkan.`);
     setNewTitle("");
     setNewPriority("Medium");
+    setNewDueDate("");
   }
 
-  function clearDone() {
-    const completedTasks = tasks.filter((task) => task.status === "done");
-    completedTasks.forEach((task) => deleteTask(task.id));
-    setToastMessage(`${completedTasks.length} completed tasks cleared.`);
+  async function deleteSelectedTasks(selectedTasks: Task[]) {
+    const success = await deleteTasks(selectedTasks.map((task) => task.id));
+    if (!success) return;
+    setDeletedForUndo(selectedTasks);
+    setToastMessage(
+      selectedTasks.length === 1
+        ? `Tugas "${selectedTasks[0].title}" dihapus.`
+        : `${selectedTasks.length} tugas selesai dihapus.`,
+    );
+  }
+
+  async function undoDelete() {
+    if (!deletedForUndo) return;
+    const success = await restoreTasks(deletedForUndo);
+    if (success) {
+      setToastMessage(
+        deletedForUndo.length === 1
+          ? `Tugas "${deletedForUndo[0].title}" dipulihkan.`
+          : `${deletedForUndo.length} tugas dipulihkan.`,
+      );
+    }
+    setDeletedForUndo(null);
+  }
+
+  async function clearDone() {
+    await deleteSelectedTasks(doneTasks);
   }
 
   return (
@@ -112,13 +154,14 @@ export default function TasksPage() {
             Tugas
           </h1>
           <p className="mt-1 text-xs font-medium text-muted-foreground sm:text-sm">
-            Organize, prioritize, and track all your active work items in one clean view.
+            Atur prioritas, tenggat, dan proyek untuk semua tugasmu.
           </p>
         </div>
 
         <div className="flex shrink-0 items-center gap-2.5">
           <FluxButton
             variant="secondary"
+            disabled={doneTasks.length === 0}
             onClick={() => setClearConfirmOpen(true)}
           >
             <Icon name="checkAll" size={14} />
@@ -126,30 +169,6 @@ export default function TasksPage() {
           </FluxButton>
         </div>
       </header>
-
-      {/* ============================================================ */}
-      {/* KPI SUMMARY BAR (Open Layout, Kurangi Kotak)                  */}
-      {/* ============================================================ */}
-      <StatusBreakdown
-        todo={tasks.filter((task) => task.status === "todo").length}
-        inProgress={tasks.filter((task) => task.status === "doing").length}
-        completed={done}
-        onSelect={(status) => setMobileTab(status)}
-      />
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <FluxCard title="Total tugas" icon="tasks" className="min-h-40">
-          <FluxStatBlock label="Semua item" value={tasks.length} unit="tugas" />
-        </FluxCard>
-        <FluxCard title="Aktif" icon="clock" className="min-h-40">
-          <FluxStatBlock label="Belum selesai" value={active} unit="tugas" />
-        </FluxCard>
-        <FluxCard title="Selesai" icon="checkCircle" className="min-h-40">
-          <FluxStatBlock label="Progres" value={tasks.length ? percent : "-"} unit={tasks.length ? "%" : undefined} />
-        </FluxCard>
-        <FluxCard title="Prioritas" icon="star" tone="dark" className="min-h-40">
-          <FluxStatBlock label="Hari ini" value={focused} unit="tugas" tone="dark" />
-        </FluxCard>
-      </section>
 
       {/* ============================================================ */}
       {/* TOOLBAR: Quick Add Inline & Filters                           */}
@@ -164,24 +183,42 @@ export default function TasksPage() {
               value={newTitle}
               onChange={(event) => setNewTitle(event.target.value)}
               placeholder="Tambah tugas baru..."
-              aria-label="New task title"
+              aria-label="Judul tugas baru"
               className={`${inputClass} flex-1`}
             />
+            <select
+              value={activeNewProjectId}
+              onChange={(event) => setNewProjectId(event.target.value)}
+              aria-label="Pilih proyek untuk tugas"
+              className={`${selectClass} sm:w-44`}
+            >
+              <option value="none">Tanpa proyek</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
             <select
               value={newPriority}
               onChange={(event) =>
                 setNewPriority(event.target.value as Priority)
               }
-              aria-label="New task priority"
+              aria-label="Prioritas tugas baru"
               className={`${selectClass} sm:w-32 font-medium`}
             >
-              <option value="High">High</option>
-              <option value="Medium">Medium</option>
-              <option value="Low">Low</option>
+              <option value="High">Tinggi</option>
+              <option value="Medium">Sedang</option>
+              <option value="Low">Rendah</option>
             </select>
+            <input
+              type="date"
+              value={newDueDate}
+              onChange={(event) => setNewDueDate(event.target.value)}
+              aria-label="Tenggat tugas"
+              className={`${inputClass} sm:w-40`}
+            />
             <FluxButton variant="lime" type="submit" className="shrink-0">
               <Icon name="plus" size={14} />
-              <span>Add</span>
+              <span>Tambah</span>
             </FluxButton>
           </form>
 
@@ -195,8 +232,8 @@ export default function TasksPage() {
               <input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search..."
-                aria-label="Search tasks"
+                placeholder="Cari tugas..."
+                aria-label="Cari tugas"
                 className="h-9 w-28 rounded-lg border border-border/60 bg-background/60 pl-8 pr-2 text-xs font-medium text-foreground outline-none transition-colors focus:border-[#204BD8] sm:w-36"
               />
             </div>
@@ -205,13 +242,29 @@ export default function TasksPage() {
               onChange={(event) =>
                 setPriority(event.target.value as Priority | "All")
               }
-              aria-label="Filter by priority"
+              aria-label="Filter berdasarkan prioritas"
               className="h-9 rounded-lg border border-border/60 bg-background/60 px-2.5 text-xs font-medium text-foreground outline-none transition-colors focus:border-[#204BD8]"
             >
               <option value="All">Semua prioritas</option>
               <option value="High">Tinggi</option>
               <option value="Medium">Sedang</option>
               <option value="Low">Rendah</option>
+            </select>
+            <select
+              value={activeProjectFilter}
+              onChange={(event) => {
+                const value = event.target.value;
+                setProjectFilter(value);
+                setNewProjectId(value === "all" ? "none" : value);
+              }}
+              aria-label="Filter berdasarkan proyek"
+              className="h-9 max-w-48 rounded-lg border border-border/60 bg-background/60 px-2.5 text-xs font-medium text-foreground outline-none transition-colors focus:border-[#204BD8]"
+            >
+              <option value="all">Semua proyek</option>
+              <option value="none">Tanpa proyek</option>
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
             </select>
             <button
               type="button"
@@ -232,13 +285,6 @@ export default function TasksPage() {
           </div>
         </div>
 
-        {/* Progress bar */}
-        <div className="mt-3 flex items-center gap-3 border-t border-border/40 pt-3">
-          <Progress value={percent} className="flex-1" barClassName="bg-[#20D646]" />
-          <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
-            {tasks.length === 0 ? "Belum ada data" : `${done} dari ${tasks.length} selesai`}
-          </span>
-        </div>
       </FluxCard>
 
       {/* ============================================================ */}
@@ -253,12 +299,12 @@ export default function TasksPage() {
               : filtered.filter((t) => t.status === tabId).length;
           const label =
             tabId === "all"
-              ? `All (${count})`
+              ? `Semua (${count})`
               : tabId === "todo"
-                ? `To Do (${count})`
+                ? `Akan dikerjakan (${count})`
                 : tabId === "doing"
-                  ? `In Progress (${count})`
-                  : `Completed (${count})`;
+                  ? `Berlangsung (${count})`
+                  : `Selesai (${count})`;
           const active = mobileTab === tabId;
           return (
             <button
@@ -302,8 +348,14 @@ export default function TasksPage() {
 
               <div className="space-y-2.5 flex-1">
                 {columnTasks.map((task) => {
-                  const indexInOrder = statusOrder.indexOf(task.status);
                   const isDone = task.status === "done";
+                    const dueDateKey = task.dueDate
+                      ? toJakartaDateKey(task.dueDate)
+                      : null;
+                    const overdue =
+                      isDone === false &&
+                      dueDateKey != null &&
+                      isOverdue(dueDateKey, todayKey);
                   return (
                     <article
                       key={task.id}
@@ -315,8 +367,8 @@ export default function TasksPage() {
                           onClick={() => toggleTask(task.id)}
                           aria-label={
                             isDone
-                              ? `Undo ${task.title}`
-                              : `Complete ${task.title}`
+                              ? `Batalkan penyelesaian ${task.title}`
+                              : `Selesaikan ${task.title}`
                           }
                           className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                             isDone
@@ -341,7 +393,9 @@ export default function TasksPage() {
                           type="button"
                           onClick={() => toggleFocus(task.id)}
                           aria-label={
-                            task.focus ? "Remove focus" : "Set focus"
+                            task.focus
+                              ? "Hapus dari prioritas hari ini"
+                              : "Jadikan prioritas hari ini"
                           }
                           className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[9px] font-bold transition-colors ${
                             task.focus
@@ -367,54 +421,96 @@ export default function TasksPage() {
                                 : "neutral"
                           }
                         >
-                          {task.priority}
+                          {task.priority === "High"
+                            ? "Tinggi"
+                            : task.priority === "Medium"
+                              ? "Sedang"
+                              : "Rendah"}
                         </Badge>
-                        <Badge variant="neutral">{task.project}</Badge>
-                        <span className="ml-auto text-[11px] font-medium tabular-nums text-muted-foreground">
-                          {task.due}
+                        {task.projectId ? (
+                          <Link href={`/projects?project=${encodeURIComponent(task.projectId)}`}>
+                            <Badge variant="neutral">{task.project}</Badge>
+                          </Link>
+                        ) : (
+                          <Badge variant="neutral">Tanpa proyek</Badge>
+                        )}
+                        <span className={`ml-auto text-[11px] font-medium tabular-nums ${overdue ? "text-destructive" : "text-muted-foreground"}`}>
+                          {overdue ? `Terlambat · ${task.due}` : task.due}
                         </span>
                       </div>
 
                       <div className="mt-2.5 flex items-center gap-1.5 border-t border-border/40 pt-2">
-                        <button
-                          type="button"
-                          disabled={indexInOrder === 0}
-                          onClick={() =>
-                            setTaskStatus(
-                              task.id,
-                              statusOrder[indexInOrder - 1],
-                            )
+                        <label className="sr-only" htmlFor={`task-status-${task.id}`}>
+                          Pindahkan tugas {task.title}
+                        </label>
+                        <select
+                          id={`task-status-${task.id}`}
+                          value={task.status}
+                          onChange={(event) =>
+                            setTaskStatus(task.id, event.target.value as TaskStatus)
                           }
-                          aria-label="Move back"
-                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-20 sm:h-6 sm:px-1.5 sm:text-[10px]"
+                          aria-label={`Pindahkan "${task.title}" ke status`}
+                          className="h-8 min-w-36 rounded-md border border-border/60 bg-background px-2 text-xs font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          <Icon name="chevronLeft" size={12} />
-                          <span>Prev</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={indexInOrder === statusOrder.length - 1}
-                          onClick={() =>
-                            setTaskStatus(
-                              task.id,
-                              statusOrder[indexInOrder + 1],
-                            )
-                          }
-                          aria-label="Move forward"
-                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-20 sm:h-6 sm:px-1.5 sm:text-[10px]"
-                        >
-                          <span>Next</span>
-                          <Icon name="chevronRight" size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTaskToDelete(task)}
-                          aria-label={`Delete ${task.title}`}
-                          className="ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-[#F25334]/10 hover:text-[#F25334] sm:h-6 sm:px-1.5 sm:text-[10px]"
-                        >
-                          <Icon name="trash" size={12} />
-                          <span>Delete</span>
-                        </button>
+                          <option value="todo">Pindahkan ke: Akan dikerjakan</option>
+                          <option value="doing">Pindahkan ke: Berlangsung</option>
+                          <option value="done">Pindahkan ke: Selesai</option>
+                        </select>
+
+                        <details className="relative ml-auto">
+                          <summary
+                            aria-label={`Opsi untuk tugas ${task.title}`}
+                            className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-md border border-border/60 px-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            Opsi
+                            <Icon name="chevronRight" size={12} className="rotate-90" />
+                          </summary>
+                          <div className="absolute right-0 z-20 mt-2 grid w-64 gap-3 rounded-xl border border-border bg-card p-3 shadow-xl">
+                            <label className="grid gap-1.5 text-xs font-semibold text-foreground">
+                              Proyek
+                              <select
+                                value={task.projectId ?? "none"}
+                                onChange={(event) =>
+                                  void updateTask(task.id, {
+                                    projectId:
+                                      event.target.value === "none"
+                                        ? null
+                                        : event.target.value,
+                                  })
+                                }
+                                className="h-9 rounded-lg border border-border bg-background px-2 text-xs"
+                              >
+                                <option value="none">Tanpa proyek</option>
+                                {projects.map((project) => (
+                                  <option key={project.id} value={project.id}>
+                                    {project.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className="grid gap-1.5 text-xs font-semibold text-foreground">
+                              Tenggat
+                              <input
+                                type="date"
+                                value={dueDateKey ?? ""}
+                                onChange={(event) =>
+                                  void updateTask(task.id, {
+                                    dueDate: event.target.value || null,
+                                  })
+                                }
+                                className="h-9 rounded-lg border border-border bg-background px-2 text-xs"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setTaskToDelete(task)}
+                              className="inline-flex h-9 items-center gap-2 rounded-lg border border-destructive/40 px-2.5 text-xs font-semibold text-destructive hover:bg-destructive/10"
+                            >
+                              <Icon name="trash" size={13} />
+                              Hapus tugas
+                            </button>
+                          </div>
+                        </details>
                       </div>
                     </article>
                   );
@@ -436,8 +532,8 @@ export default function TasksPage() {
       {filtered.length === 0 ? (
         <div className="mt-6">
           <EmptyState
-            title="No tasks found"
-            description="Try adjusting your search query, priority filter, or turn off the focus toggle."
+            title="Tugas tidak ditemukan"
+            description="Coba ubah pencarian, prioritas, proyek, atau filter prioritas hari ini."
             icon="tasks"
           />
         </div>
@@ -449,10 +545,13 @@ export default function TasksPage() {
       <ConfirmModal
         open={clearConfirmOpen}
         onClose={() => setClearConfirmOpen(false)}
-        onConfirm={clearDone}
-        title="Clear Completed Tasks?"
-        description={`Hapus permanen ${done} tugas yang sudah selesai?`}
-        confirmLabel={`Hapus ${done} tugas`}
+        onConfirm={() => {
+          void clearDone();
+          setClearConfirmOpen(false);
+        }}
+        title="Hapus tugas selesai?"
+        description={`Hapus permanen ${doneTasks.length} tugas yang sudah selesai?`}
+        confirmLabel={`Hapus ${doneTasks.length} tugas`}
         cancelLabel="Batal"
         variant="warning"
         icon="checkAll"
@@ -463,22 +562,35 @@ export default function TasksPage() {
         onClose={() => setTaskToDelete(null)}
         onConfirm={() => {
           if (taskToDelete) {
-            deleteTask(taskToDelete.id);
-            setToastMessage(`Task "${taskToDelete.title}" deleted.`);
+            void deleteSelectedTasks([taskToDelete]);
+            setTaskToDelete(null);
           }
         }}
-        title="Delete Task?"
-        description={`Are you sure you want to delete the task "${taskToDelete?.title}"?`}
-        confirmLabel="Yes, Delete"
-        cancelLabel="Cancel"
+        title="Hapus tugas?"
+        description={`Yakin ingin menghapus "${taskToDelete?.title}"? Tugas dapat dipulihkan dari notifikasi setelah dihapus.`}
+        confirmLabel="Hapus tugas"
+        cancelLabel="Batal"
         variant="danger"
         icon="trash"
       />
 
       <NotificationToast
         message={toastMessage}
-        onClose={() => setToastMessage(null)}
+        actionLabel={deletedForUndo ? "Urungkan" : undefined}
+        onAction={deletedForUndo ? () => void undoDelete() : undefined}
+        onClose={() => {
+          setToastMessage(null);
+          setDeletedForUndo(null);
+        }}
       />
     </div>
+  );
+}
+
+export default function TasksPage() {
+  return (
+    <React.Suspense fallback={<div className="min-h-24" aria-busy="true" />}>
+      <TasksPageContent />
+    </React.Suspense>
   );
 }

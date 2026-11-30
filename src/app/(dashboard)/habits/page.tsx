@@ -16,6 +16,7 @@ import { getWeekDateKeys } from "@/lib/date";
 import { formatPercent } from "@/lib/format";
 import { DotMatrix } from "@/components/dashboard/flux-charts";
 import { FluxButton, FluxCard, FluxStatBlock } from "@/components/dashboard/flux";
+import { habitMetrics } from "@/lib/metrics";
 
 export default function HabitsPage() {
   const { habits, todayIndex, toggleHabit, addHabit } = useDashboard();
@@ -33,18 +34,10 @@ export default function HabitsPage() {
     });
   }, [today, habits]);
 
-  const totalCheckins = habits.reduce(
-    (total, habit) => total + habit.days.filter(Boolean).length,
-    0,
-  );
-  const totalPossible = habits.length * 7;
-  const weekPercent = totalPossible
-    ? Math.round((totalCheckins / totalPossible) * 100)
-    : 0;
-  const todayDone = habits.filter((habit) => habit.days[todayIndex]).length;
-  const todayPercent = habits.length
-    ? Math.round((todayDone / habits.length) * 100)
-    : null;
+  const metrics = habitMetrics(habits, todayIndex);
+  const { totalCheckins, todayDone } = metrics;
+  const weekPercent = metrics.weeklyCompletion;
+  const todayPercent = metrics.todayCompletion;
   const bestStreak = habits.reduce(
     (best, habit) => Math.max(best, habit.streak),
     0,
@@ -91,7 +84,7 @@ export default function HabitsPage() {
           <FluxStatBlock label="Selesai" value={todayPercent == null ? "-" : todayPercent} unit={todayPercent == null ? undefined : "%"} />
         </FluxCard>
         <FluxCard title="Konsistensi" icon="activity" className="min-h-40">
-          <FluxStatBlock label="Minggu ini" value={weekPercent} unit="%" />
+          <FluxStatBlock label="Minggu ini" value={weekPercent ?? "-"} unit={weekPercent == null ? undefined : "%"} />
         </FluxCard>
         <FluxCard title="Streak" icon="flame" tone="dark" className="min-h-40">
           <FluxStatBlock label="Terpanjang" value={bestStreak} unit="hari" tone="dark" />
@@ -268,7 +261,7 @@ export default function HabitsPage() {
           <div className="mt-4 sm:mt-5 flex items-center gap-3 border border-border/50 bg-muted/30 p-2.5 sm:p-3 rounded-lg">
             <Progress value={weekPercent} className="flex-1" barClassName="bg-[#20D646]" />
             <span className="shrink-0 text-xs font-bold text-foreground">
-              {weekPercent}% Target
+              {weekPercent == null ? "Belum ada data" : `${weekPercent}% Target`}
             </span>
           </div>
         </section>

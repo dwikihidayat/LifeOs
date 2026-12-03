@@ -8,11 +8,14 @@ export function useCurrentDate() {
 
   React.useEffect(() => {
     let active = true;
-    void Promise.resolve().then(() => {
+    const update = () => {
       if (active) setCurrentDate(getTodayJakarta());
-    });
+    };
+    void Promise.resolve().then(update);
+    const interval = window.setInterval(update, 60_000);
     return () => {
       active = false;
+      window.clearInterval(interval);
     };
   }, []);
 

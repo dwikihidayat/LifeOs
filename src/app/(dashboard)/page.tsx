@@ -119,7 +119,15 @@ export default function OverviewPage() {
 
   const hour = now ? now.getHours() : 12;
   const greetingTime =
-    hour < 12 ? "Selamat pagi" : hour < 18 ? "Selamat siang" : "Selamat malam";
+    hour < 4
+      ? "Selamat malam"
+      : hour < 11
+        ? "Selamat pagi"
+        : hour < 15
+          ? "Selamat siang"
+          : hour < 18
+            ? "Selamat sore"
+            : "Selamat malam";
 
   const formattedDate = now
     ? now.toLocaleDateString("id-ID", {
